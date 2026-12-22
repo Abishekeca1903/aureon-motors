@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '@/db/client';
 import { customerProfiles, dealerships, priceProposals, reservations, users, vehicles, vehicleVariants } from '@/db/schema';
@@ -53,8 +53,7 @@ export async function PATCH(request: Request) {
     }).from(priceProposals)
       .innerJoin(reservations, eq(priceProposals.reservationId, reservations.id))
       .innerJoin(users, eq(reservations.userId, users.id))
-      .where(eq(reservations.id, reservationId))
-      .where(eq(users.email, email.trim().toLowerCase()))
+      .where(and(eq(reservations.id, reservationId), eq(users.email, email.trim().toLowerCase())))
       .limit(1);
     if (!record) return NextResponse.json({ error: 'Reservation not found for this email.' }, { status: 404 });
     if (record.proposalStatus !== 'COUNTEROFFERED') {
