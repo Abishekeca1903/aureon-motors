@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '@/db/client';
 import { customerProfiles, dealerships, testDriveBookings, users, vehicles } from '@/db/schema';
@@ -17,19 +17,52 @@ const bookingSchema = z.object({
   notes: z.string().trim().max(1000).optional().default(''),
 });
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const db = getDb();
+    const { searchParams } = new URL(request.url);
+    const email = searchParams.get('email')?.trim().toLowerCase();
     const [vehicleRows, dealershipRows] = await Promise.all([
       db.select({ id: vehicles.id, name: vehicles.name, category: vehicles.category })
         .from(vehicles).where(eq(vehicles.active, true)).orderBy(asc(vehicles.name)),
       db.select({ id: dealerships.id, name: dealerships.name, city: dealerships.city, address: dealerships.address })
         .from(dealerships).where(eq(dealerships.active, true)).orderBy(asc(dealerships.city)),
     ]);
-    return NextResponse.json({ vehicles: vehicleRows, dealerships: dealershipRows });
+
+    let bookings: Array<{
+      id: string;
+      status: string;
+      preferredDate: string;
+      createdAt: Date;
+      vehicleName: string;
+      dealershipName: string;
+      dealershipCity: string;
+      notes: string | null;
+    }> = [];
+
+    if (email && z.email().safeParse(email).success) {
+      bookings = await db.select({
+        id: testDriveBookings.id,
+        status: testDriveBookings.status,
+        preferredDate: testDriveBookings.preferredDate,
+        createdAt: testDriveBookings.createdAt,
+        vehicleName: vehicles.name,
+        dealershipName: dealerships.name,
+        dealershipCity: dealerships.city,
+        notes: testDriveBookings.notes,
+      })
+        .from(testDriveBookings)
+        .innerJoin(users, eq(testDriveBookings.userId, users.id))
+        .innerJoin(vehicles, eq(testDriveBookings.vehicleId, vehicles.id))
+        .innerJoin(dealerships, eq(testDriveBookings.dealershipId, dealerships.id))
+        .where(eq(users.email, email))
+        .orderBy(desc(testDriveBookings.createdAt));
+    }
+
+    return NextResponse.json({ vehicles: vehicleRows, dealerships: dealershipRows, bookings });
   } catch (error) {
-    console.error('Unable to load test-drive options:', error);
-    return NextResponse.json({ error: 'Unable to load booking options. Check that the database schema and seed data are ready.' }, { status: 503 });
+    console.error('Unable to load test-drive data:', error);
+    return NextResponse.json({ error: 'Unable to load booking options or history.' }, { status: 503 });
   }
 }
 
