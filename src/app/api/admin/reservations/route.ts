@@ -9,7 +9,11 @@ const updateSchema = z.object({
   reservationId: z.uuid(),
   reservationStatus: z.enum(['UNDER_REVIEW', 'APPROVED', 'REJECTED']),
   proposalStatus: z.enum(['ACCEPTED', 'DECLINED', 'COUNTEROFFERED']).optional(),
+  counterofferAmount: z.coerce.number().positive().max(100000000).optional(),
   salesNote: z.string().trim().max(1000).optional(),
+}).refine((data) => data.proposalStatus !== 'COUNTEROFFERED' || data.counterofferAmount !== undefined, {
+  message: 'A valid counteroffer amount is required.',
+  path: ['counterofferAmount'],
 });
 
 export async function GET() {
@@ -38,7 +42,7 @@ export async function GET() {
 
 export async function PATCH(request: Request) {
   const parsed = updateSchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: 'Invalid reservation update.' }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: 'Invalid reservation update. A counteroffer requires a valid amount.' }, { status: 400 });
   const data = parsed.data;
   try {
     const db = getDb();
@@ -46,10 +50,16 @@ export async function PATCH(request: Request) {
       .where(eq(reservations.id, data.reservationId)).returning({ id: reservations.id });
     if (!reservation) return NextResponse.json({ error: 'Reservation not found.' }, { status: 404 });
     if (data.proposalStatus) {
-      await db.update(priceProposals).set({
+      const proposalUpdate: { status: 'ACCEPTED' | 'DECLINED' | 'COUNTEROFFERED'; salesNote: string | null; proposedAmount?: string } = {
         status: data.proposalStatus,
         salesNote: data.salesNote || null,
-      }).where(eq(priceProposals.reservationId, data.reservationId));
+      };
+      if (data.proposalStatus === 'COUNTEROFFERED' && data.counterofferAmount !== undefined) {
+        proposalUpdate.proposedAmount = String(data.counterofferAmount);
+      }
+      const updated = await db.update(priceProposals).set(proposalUpdate)
+        .where(eq(priceProposals.reservationId, data.reservationId)).returning({ id: priceProposals.id });
+      if (updated.length === 0) return NextResponse.json({ error: 'No price proposal exists for this reservation.' }, { status: 404 });
     }
     return NextResponse.json({ message: 'Reservation review updated.' });
   } catch (error) {
