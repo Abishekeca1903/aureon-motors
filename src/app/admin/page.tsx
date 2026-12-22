@@ -63,19 +63,19 @@ export default function AdminPage() {
     finally { setBusyId(""); }
   }
 
-  async function updateReservation(item: Reservation, action: "APPROVE" | "REJECT" | "COUNTER") {
+  async function updateReservation(item: Reservation, action: "APPROVE" | "REJECT" | "COUNTER" | "CLOSE") {
     setBusyId(item.id); setError(""); setMessage("");
     try {
       const counterofferAmount = Number(counterAmounts[item.id]);
       if (action === "COUNTER" && (!Number.isFinite(counterofferAmount) || counterofferAmount <= 0)) throw new Error("Enter a valid counteroffer amount in rupees.");
       const payload = action === "APPROVE"
         ? { reservationId: item.id, reservationStatus: "APPROVED", proposalStatus: "ACCEPTED", salesNote: salesNotes[item.id] || "" }
-        : action === "REJECT"
-          ? { reservationId: item.id, reservationStatus: "REJECTED", proposalStatus: "DECLINED", salesNote: salesNotes[item.id] || "" }
+        : action === "REJECT" || action === "CLOSE"
+          ? { reservationId: item.id, reservationStatus: "REJECTED", ...(item.proposalStatus === "DECLINED" ? {} : { proposalStatus: "DECLINED" }), salesNote: salesNotes[item.id] || "" }
           : { reservationId: item.id, reservationStatus: "UNDER_REVIEW", proposalStatus: "COUNTEROFFERED", counterofferAmount, salesNote: salesNotes[item.id] || "" };
       const response = await fetch("/api/admin/reservations", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const data = await response.json(); if (!response.ok) throw new Error(data.error || "Unable to update reservation.");
-      setMessage(action === "COUNTER" ? "Counteroffer sent to the customer." : "Reservation review updated.");
+      setMessage(action === "COUNTER" ? "Counteroffer sent to the customer." : action === "CLOSE" ? "Declined reservation closed." : "Reservation review updated.");
       await loadData();
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to update reservation."); }
     finally { setBusyId(""); }
@@ -117,7 +117,7 @@ export default function AdminPage() {
             {item.proposalStatus === "PENDING_REVIEW" || item.status === "SUBMITTED" || item.status === "UNDER_REVIEW" ? <div style={{ display: "grid", gap: 12, marginTop: 18 }}>
               <label style={{ display: "block", fontSize: 13, fontWeight: 600 }}>Counteroffer amount (₹)<input type="number" min="1" step="1" value={counterAmounts[item.id] || ""} onChange={(e) => setCounterAmounts((current) => ({ ...current, [item.id]: e.target.value }))} style={{ width: "100%", maxWidth: 360, padding: "11px 12px", border: "1px solid #d8ddd8", borderRadius: 8, marginTop: 7 }} /></label>
               <label style={{ display: "block", fontSize: 13, fontWeight: 600 }}>Message to customer<textarea rows={2} maxLength={1000} value={salesNotes[item.id] || ""} onChange={(e) => setSalesNotes((current) => ({ ...current, [item.id]: e.target.value }))} style={{ width: "100%", padding: "11px 12px", border: "1px solid #d8ddd8", borderRadius: 8, marginTop: 7, resize: "vertical" }} placeholder="Optional explanation or terms" /></label>
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><button className="btn" type="button" disabled={busyId === item.id} onClick={() => void updateReservation(item, "APPROVE")}>Approve & accept price</button><button className="btn secondary" type="button" disabled={busyId === item.id} onClick={() => void updateReservation(item, "COUNTER")}>Send counteroffer</button><button className="btn secondary" type="button" disabled={busyId === item.id} onClick={() => void updateReservation(item, "REJECT")}>Reject</button></div>
+              {item.proposalStatus === "DECLINED" ? <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><button className="btn secondary" type="button" disabled={busyId === item.id} onClick={() => void updateReservation(item, "CLOSE")}>Close declined reservation</button></div> : <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><button className="btn" type="button" disabled={busyId === item.id} onClick={() => void updateReservation(item, "APPROVE")}>Approve & accept price</button><button className="btn secondary" type="button" disabled={busyId === item.id} onClick={() => void updateReservation(item, "COUNTER")}>Send counteroffer</button><button className="btn secondary" type="button" disabled={busyId === item.id} onClick={() => void updateReservation(item, "REJECT")}>Reject</button></div>}
             </div> : <p className="muted" style={{ marginTop: 14 }}>Review completed. {item.salesNote || ""}</p>}
           </article>)}
         </div>}
