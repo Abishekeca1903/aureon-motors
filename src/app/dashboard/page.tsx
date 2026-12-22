@@ -215,9 +215,17 @@ export default function DashboardPage() {
       </section>
 
       <section className="section">
-        <h2>Reservations</h2>
-        <div className="panel">
-          <p className="muted">Vehicle reservations and price proposals will be implemented as a separate milestone.</p>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+          <div>
+            <div className="eyebrow">Make it yours</div>
+            <h2 style={{ marginTop: 6 }}>Reservations & price proposals</h2>
+            <p className="muted" style={{ marginTop: 6, maxWidth: 620 }}>Choose your Aster X variant and preferred dealership, submit a reservation, and share the price you would like to propose.</p>
+          </div>
+          <Link href="/reservations" className="btn">Explore reservation options</Link>
+        </div>
+        <div className="panel" style={{ marginTop: 18 }}>
+          <p className="muted">Already submitted a reservation? Open your reservation page to check its review status and the sales team's response to your proposal.</p>
+          <Link href="/reservations" style={{ display: 'inline-block', marginTop: 12, color: '#245b36', fontWeight: 700 }}>View my reservations →</Link>
         </div>
       </section>
       <p className="muted" style={{ fontSize: 11 }}>Prototype only: booking history lookup uses email and is not secure authentication. Add verified sign-in and server-side authorization before exposing real customer data.</p>
