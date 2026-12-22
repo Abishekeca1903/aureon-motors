@@ -34,3 +34,45 @@ export async function POST(request:Request) {
   return NextResponse.json({message:'Your reservation and price proposal have been submitted.',reservation,proposal},{status:201});
  } catch(error) { console.error('Unable to create reservation:',error); return NextResponse.json({error:'We could not submit your reservation. Please try again.'},{status:500}); }
 }
+
+const customerDecisionSchema = z.object({
+  reservationId: z.uuid(),
+  email: z.email(),
+  decision: z.enum(['ACCEPT', 'DECLINE']),
+});
+
+export async function PATCH(request: Request) {
+  const parsed = customerDecisionSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: 'Please provide a valid reservation and decision.' }, { status: 400 });
+  const { reservationId, email, decision } = parsed.data;
+  try {
+    const db = getDb();
+    const [record] = await db.select({
+      proposalId: priceProposals.id,
+      proposalStatus: priceProposals.status,
+    }).from(priceProposals)
+      .innerJoin(reservations, eq(priceProposals.reservationId, reservations.id))
+      .innerJoin(users, eq(reservations.userId, users.id))
+      .where(eq(reservations.id, reservationId))
+      .where(eq(users.email, email.trim().toLowerCase()))
+      .limit(1);
+    if (!record) return NextResponse.json({ error: 'Reservation not found for this email.' }, { status: 404 });
+    if (record.proposalStatus !== 'COUNTEROFFERED') {
+      return NextResponse.json({ error: 'There is no pending counteroffer to respond to.' }, { status: 409 });
+    }
+    await db.update(priceProposals)
+      .set({ status: decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED' })
+      .where(eq(priceProposals.id, record.proposalId));
+    if (decision === 'ACCEPT') {
+      await db.update(reservations).set({ status: 'APPROVED' }).where(eq(reservations.id, reservationId));
+    }
+    return NextResponse.json({
+      message: decision === 'ACCEPT'
+        ? 'You accepted the counteroffer. Your reservation is approved.'
+        : 'You declined the counteroffer. The reservation remains under review.',
+    });
+  } catch (error) {
+    console.error('Unable to save customer counteroffer decision:', error);
+    return NextResponse.json({ error: 'Unable to save your decision. Please try again.' }, { status: 500 });
+  }
+}
