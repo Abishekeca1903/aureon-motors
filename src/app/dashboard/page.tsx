@@ -5,25 +5,70 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 
 type Vehicle = { id: string; name: string; category: string };
 type Dealership = { id: string; name: string; city: string; address: string };
-type Booking = { id: string; status: string; preferredDate: string; createdAt: string };
+type Booking = {
+  id: string;
+  status: string;
+  preferredDate: string;
+  createdAt: string;
+  vehicleName: string;
+  dealershipName: string;
+  dealershipCity: string;
+  notes: string | null;
+};
 
 const inputStyle = { width: '100%', padding: '12px 14px', border: '1px solid #d8ddd8', borderRadius: 8, background: '#fff', color: '#17221c', marginTop: 7, font: 'inherit' } as const;
 const fieldStyle = { display: 'block', fontSize: 13, fontWeight: 600, color: '#34443a' } as const;
+
+function statusColor(status: string) {
+  if (status === 'CONFIRMED' || status === 'COMPLETED') return '#245b36';
+  if (status === 'REJECTED' || status === 'CANCELLED') return '#a33225';
+  return '#805b16';
+}
 
 export default function DashboardPage() {
   const [name, setName] = useState('Demo Customer');
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [dealerships, setDealerships] = useState<Dealership[]>([]);
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [historyEmail, setHistoryEmail] = useState('');
   const [loadingOptions, setLoadingOptions] = useState(true);
+  const [loadingHistory, setLoadingHistory] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [historyError, setHistoryError] = useState('');
   const [success, setSuccess] = useState('');
-  const [booking, setBooking] = useState<Booking | null>(null);
   const [form, setForm] = useState({ name: '', email: '', phone: '', city: '', vehicleId: '', dealershipId: '', preferredDate: '', notes: '' });
 
+  async function loadHistory(email: string) {
+    if (!email.trim()) return;
+    setLoadingHistory(true);
+    setHistoryError('');
+    try {
+      const response = await fetch(`/api/test-drives?email=${encodeURIComponent(email.trim())}`, { cache: 'no-store' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to load booking history.');
+      setBookings(data.bookings || []);
+      setHistoryEmail(email.trim());
+      localStorage.setItem('aureon-customer-email', email.trim());
+    } catch (err) {
+      setHistoryError(err instanceof Error ? err.message : 'Unable to load booking history.');
+    } finally {
+      setLoadingHistory(false);
+    }
+  }
+
   useEffect(() => {
+    const savedEmail = localStorage.getItem('aureon-customer-email') || '';
     setName(sessionStorage.getItem('aureon-demo-name') || 'Demo Customer');
-    setForm((current) => ({ ...current, name: sessionStorage.getItem('aureon-demo-name') === 'Demo Admin' ? '' : (sessionStorage.getItem('aureon-demo-name') || '') }));
+    setForm((current) => ({
+      ...current,
+      name: sessionStorage.getItem('aureon-demo-name') === 'Demo Admin' ? '' : (sessionStorage.getItem('aureon-demo-name') || ''),
+      email: savedEmail,
+    }));
+    if (savedEmail) {
+      setHistoryEmail(savedEmail);
+      void loadHistory(savedEmail);
+    }
     fetch('/api/test-drives')
       .then(async (response) => {
         const data = await response.json();
@@ -58,9 +103,9 @@ export default function DashboardPage() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Booking request failed.');
-      setBooking(data.booking);
       setSuccess(data.message);
       setForm((current) => ({ ...current, notes: '' }));
+      await loadHistory(form.email);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
     } finally {
@@ -87,10 +132,7 @@ export default function DashboardPage() {
         <p className="muted" style={{ marginTop: 8 }}>Share your details and preferred date. The Aureon team will review your request and confirm availability.</p>
 
         {error && <p role="alert" style={{ background: '#fff1ef', color: '#a33225', padding: 12, borderRadius: 8, marginTop: 18 }}>{error}</p>}
-        {success && <div role="status" style={{ background: '#edf7ef', color: '#245b36', padding: 14, borderRadius: 8, marginTop: 18 }}>
-          <strong>{success}</strong>
-          {booking && <p style={{ marginTop: 6, fontSize: 13 }}>Request ID: {booking.id} · Status: {booking.status.replaceAll('_', ' ')} · Preferred date: {booking.preferredDate}</p>}
-        </div>}
+        {success && <p role="status" style={{ background: '#edf7ef', color: '#245b36', padding: 14, borderRadius: 8, marginTop: 18 }}>{success} Your latest request appears in booking history below.</p>}
 
         {loadingOptions ? <p className="muted" style={{ marginTop: 20 }}>Loading vehicles and dealerships…</p> : (
           vehicles.length === 0 || dealerships.length === 0 ? (
@@ -138,12 +180,47 @@ export default function DashboardPage() {
       </section>
 
       <section className="section">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <div>
+            <h2>Test-drive booking history</h2>
+            <p className="muted" style={{ marginTop: 6 }}>Track the latest status of your requests.</p>
+          </div>
+          <button className="btn secondary" type="button" disabled={loadingHistory || !historyEmail} onClick={() => void loadHistory(historyEmail)}>{loadingHistory ? 'Refreshing…' : 'Refresh status'}</button>
+        </div>
+        <form onSubmit={(event) => { event.preventDefault(); void loadHistory(historyEmail); }} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 16 }}>
+          <input aria-label="Email used for booking" type="email" required value={historyEmail} onChange={(event) => setHistoryEmail(event.target.value)} placeholder="Enter the email used for your booking" style={{ ...inputStyle, flex: '1 1 260px', marginTop: 0 }} />
+          <button className="btn" type="submit" disabled={loadingHistory}>{loadingHistory ? 'Loading…' : 'Find my bookings'}</button>
+        </form>
+        {historyError && <p role="alert" style={{ color: '#a33225', marginTop: 12 }}>{historyError}</p>}
+        {loadingHistory ? <p className="muted" style={{ marginTop: 18 }}>Loading booking history…</p> : bookings.length === 0 ? (
+          <div className="panel" style={{ marginTop: 16 }}><p className="muted">{historyEmail ? 'No bookings found for this email.' : 'Enter your booking email to view your requests.'}</p></div>
+        ) : (
+          <div style={{ display: 'grid', gap: 12, marginTop: 16 }}>
+            {bookings.map((item) => (
+              <article className="panel" key={item.id}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                  <div>
+                    <div className="eyebrow">Request ID · {item.id}</div>
+                    <h3 style={{ fontSize: 19, marginTop: 6 }}>{item.vehicleName}</h3>
+                    <p className="muted" style={{ fontSize: 13 }}>{item.dealershipName} · {item.dealershipCity}</p>
+                  </div>
+                  <span style={{ alignSelf: 'flex-start', borderRadius: 999, padding: '7px 11px', background: '#f2f4f1', color: statusColor(item.status), fontSize: 12, fontWeight: 700 }}>{item.status.replaceAll('_', ' ')}</span>
+                </div>
+                <p style={{ marginTop: 14, fontSize: 14 }}>Preferred date: <strong>{item.preferredDate}</strong></p>
+                <p className="muted" style={{ marginTop: 5, fontSize: 12 }}>Submitted: {new Date(item.createdAt).toLocaleString()}</p>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="section">
         <h2>Reservations</h2>
         <div className="panel">
           <p className="muted">Vehicle reservations and price proposals will be implemented as a separate milestone.</p>
         </div>
       </section>
-      <p className="muted" style={{ fontSize: 11 }}>Prototype authentication is demo-only. Do not use this flow for real customer data until secure authentication, authorization and privacy controls are implemented.</p>
+      <p className="muted" style={{ fontSize: 11 }}>Prototype only: booking history lookup uses email and is not secure authentication. Add verified sign-in and server-side authorization before exposing real customer data.</p>
     </main>
   );
 }
